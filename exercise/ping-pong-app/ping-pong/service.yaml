@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pingpong
+  namespace: ping-pong
+spec:
+  type: LoadBalancer          # GKE provisions a Google Cloud Load Balancer
+  selector:
+    app: pingpong
+  ports:
+    - port: 80
+      targetPort: 8080

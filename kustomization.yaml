@@ -1,0 +1,23 @@
+# kustomization.yaml  (project root)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: project
+
+resources:
+  - manifests/namespace.yaml
+  - manifests/project-configmap.yaml
+  - manifests/db-secret.yaml
+  - manifests/postgres-statefulset.yaml
+  - manifests/todo-backend-deployment.yaml
+  - manifests/todo-app-deployment.yaml
+  - manifests/services.yaml
+  - manifests/ingress.yaml
+
+images:
+  - name: PROJECT/TODO-APP
+    newName: europe-north1-docker.pkg.dev/YOURPROJECT/YOURREPO/todo-app
+    newTag: latest
+  - name: PROJECT/TODO-BACKEND
+    newName: europe-north1-docker.pkg.dev/YOURPROJECT/YOURREPO/todo-backend
+    newTag: latest

@@ -1,0 +1,5 @@
+manifests/secret.yaml
+*.key
+key.txt
+private-key.json
+node_modules/

@@ -1,0 +1,90 @@
+name: Release project
+
+on:
+  push:
+
+env:
+  PROJECT_ID:  ${{ secrets.GKE_PROJECT }}
+  GKE_CLUSTER: dwk-cluster
+  GKE_ZONE:    europe-north1-b
+  REGISTRY:    europe-north1-docker.pkg.dev
+  REPOSITORY:  my-repository
+
+jobs:
+  build-publish-deploy:
+    name: Build, Publish and Deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to GCP
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GKE_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "$REGISTRY"
+
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ env.GKE_CLUSTER }}
+          project_id:   ${{ env.PROJECT_ID }}
+          location:     ${{ env.GKE_ZONE }}
+
+      - name: Set up Kustomize
+        uses: imranismail/setup-kustomize@v2.1.0
+
+      - name: Set namespace
+        run: |
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            echo "NAMESPACE=project" >> $GITHUB_ENV
+          else
+            echo "NAMESPACE=${{ github.ref_name }}" >> $GITHUB_ENV
+          fi
+
+      - name: Form image tags
+        run: |
+          BASE="$REGISTRY/$PROJECT_ID/$REPOSITORY"
+          SHA="${{ github.ref_name }}-$GITHUB_SHA"
+          echo "APP_TAG=${BASE}/todo-app:${SHA}"     >> $GITHUB_ENV
+          echo "BACKEND_TAG=${BASE}/todo-backend:${SHA}" >> $GITHUB_ENV
+          echo "BACKUP_TAG=${BASE}/todo-backup:${SHA}"   >> $GITHUB_ENV
+
+      - name: Build and push todo-app
+        run: |
+          docker build --tag $APP_TAG ./todo-app
+          docker push $APP_TAG
+
+      - name: Build and push todo-backend
+        run: |
+          docker build --tag $BACKEND_TAG ./todo-backend
+          docker push $BACKEND_TAG
+
+      - name: Build and push todo-backup
+        run: |
+          docker build --tag $BACKUP_TAG ./todo-backup
+          docker push $BACKUP_TAG
+
+      - name: Deploy
+        run: |
+          kubectl create namespace $NAMESPACE || true
+          kubectl config set-context --current --namespace=$NAMESPACE
+
+          kustomize edit set namespace $NAMESPACE
+          kustomize edit set image \
+            PROJECT/TODO-APP=$APP_TAG \
+            PROJECT/TODO-BACKEND=$BACKEND_TAG \
+            PROJECT/TODO-BACKUP=$BACKUP_TAG
+
+          kustomize build . | kubectl apply -f -
+
+          kubectl rollout status deployment/todo-backend-dep --timeout=180s
+          kubectl rollout status deployment/todo-app-dep     --timeout=180s
+
+          echo "--- Ingress ---"
+          kubectl get ingress -n $NAMESPACE
